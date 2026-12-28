@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Пульс: плеєр із живим текстом</title>
+<meta name="claude:search" content="Темно-червоний музичний плеєр із живим текстом пісні. Можна відкрити свій аудіофайл, вставити слова й відмітити час кожного рядка, як у караоке або lyric video.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#050304;--card:#141013e6;--line:#ffffff17;--red:#e0293c;--txt:#f6f1f2;--dim:#8d8488;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--txt);font:500 14px Inter,system-ui,sans-serif;min-height:100vh;overflow-x:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+main{display:grid;gap:20px;padding:16px;max-width:1100px;margin:auto}
+@media(orientation:landscape) and (min-width:600px){main{grid-template-columns:minmax(250px,36%) 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px}
+.cover{height:150px;display:flex;flex-direction:column;justify-content:center;background:radial-gradient(circle at 80% 40%,#7c0f1d,#17070a 65%)}
+.cover b{font-size:42px;font-weight:900;color:var(--red);text-shadow:0 0 22px var(--red)}
+h1{font-size:18px}
+small,.dim{color:var(--dim)}
+input[type=range]{width:100%;accent-color:#fff;margin-top:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+button,label.btn{background:#ffffff14;border:0;border-radius:99px;color:var(--txt);font:700 13px Inter,sans-serif;padding:10px 14px;cursor:pointer}
+button:focus-visible,.btn:focus-within,p:focus-visible{outline:2px solid var(--red)}
+#play{background:#fff;color:#000;min-width:90px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.num{font-size:30px;font-weight:900}
+.bars{display:flex;align-items:flex-end;gap:3px;height:54px;margin-top:8px}
+.bars i{flex:1;border-radius:2px;background:linear-gradient(#fff,var(--red));height:10%}
+.ring{width:84px;height:84px;margin:8px auto 0;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--red) var(--p,0%),#ffffff1c 0)}
+.ring span{width:70px;height:70px;border-radius:50%;background:#141013;display:grid;place-items:center;font-size:19px;font-weight:700}
+#lyrics{height:min(70vh,520px);overflow:hidden auto;scrollbar-width:none;padding:35% 0;position:relative;mask-image:linear-gradient(transparent,#000 15%,#000 70%,transparent)}
+#lyrics p{font-size:clamp(22px,3.6vw,38px);font-weight:900;line-height:1.2;padding:12px 4px;opacity:.25;filter:blur(1.5px);cursor:pointer;transition:.35s;overflow-wrap:anywhere}
+#lyrics p.on{opacity:1;filter:none}
+#lyrics p em{font-style:normal;font-size:1.18em;color:var(--red);text-shadow:0 0 18px #e0293c99}
+textarea{width:100%;height:100px;background:#000;color:var(--txt);border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit;margin:8px 0}
+input[type=file]{position:absolute;opacity:0;width:1px}
+summary{cursor:pointer;font-weight:700}
+#list button{display:block;width:100%;text-align:left;border-radius:10px;margin-top:6px;overflow-wrap:anywhere}
+#list button[aria-current=true]{background:var(--red)}
+@media(prefers-reduced-motion:reduce){#lyrics p{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<main>
+<section>
+  <div class="card cover"><span>демка:</span><b>пульс</b></div>
+  <div class="card">
+    <h1 id="name">Нічне місто</h1><small id="status">демо без звуку</small>
+    <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Позиція треку">
+    <div class="row dim"><span id="cur">0:00</span><span id="dur">0:24</span></div>
+    <div class="row" style="margin-top:8px"><button id="back">−5 с</button><button id="play">Грати</button><button id="fwd">+5 с</button></div>
+  </div>
+  <div class="card">
+    <div class="row"><b>Плейліст</b><label class="btn">Імпортувати<input type="file" id="file" multiple accept="audio/*,.lrc"></label></div>
+    <div id="list"><p class="dim" style="margin-top:8px">Виберіть одразу кілька аудіофайлів. Файли .lrc з такою самою назвою додадуть текст.</p></div>
+    <div class="row" style="margin-top:8px"><button id="prev">Попередній</button><button id="next">Наступний</button></div>
+  </div>
+  <div class="card">
+    <b>Плейліст за посиланням</b>
+    <input id="link" type="url" aria-label="Посилання на плейліст" placeholder="Spotify, YouTube Music або Apple Music" style="width:100%;margin:8px 0;padding:10px;border-radius:10px;border:1px solid var(--line);background:#000;color:var(--txt)">
+    <button id="open">Відкрити</button><p class="dim" id="msg" role="status"></p>
+    <div id="embed"></div>
+  </div>
+  <div class="stats">
+    <div class="card"><small>Стан</small><div class="num" id="bpm">0</div><div class="bars" id="bars"></div></div>
+    <div class="card"><small>Прослухано</small><div class="ring" id="ring"><span id="pct">0%</span></div></div>
+  </div>
+  <details class="card"><summary>Текст цього треку</summary>
+    <textarea id="text" aria-label="Текст пісні" placeholder="Один рядок тексту на один рядок"></textarea>
+    <div class="row"><button id="apply">Показати текст</button><button id="mark">Відмітити рядок</button></div>
+    <p class="dim" style="margin-top:8px">Щоб текст ішов у такт: увімкніть трек і натискайте «Відмітити рядок» на початку кожного рядка.</p>
+  </details>
+</section>
+<section id="lyrics" aria-label="Текст пісні"></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let lines=["ліхтарі малюють тіні","місто дихає вогнем","я іду крізь тихий вечір","і не думаю про день","кожен крок лунає гучно","наче серце у грудях","ця дорога не скінчиться","поки світло на очах"];
+let tracks=[],index=0,marked=false,times=[],audio=null,t=0,playing=false,active=-1,marking=0,last=0;
+const dur=()=>audio&&isFinite(audio.duration)?audio.duration:24;
+const fmt=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
+function build(saved){
+  const box=$("lyrics");box.textContent="";active=-1;marking=0;
+  marked=!!saved;times=saved||lines.map((_,i)=>i*dur()/lines.length);
+  lines.forEach((l,i)=>{
+    const p=document.createElement("p"),w=l.split(" "),em=document.createElement("em");
+    em.textContent=w.pop();p.append(w.length?w.join(" ")+" ":"",em);p.tabIndex=0;
+    p.onclick=()=>seek(times[i]);p.onkeydown=e=>{if(e.key==="Enter")seek(times[i])};
+    box.append(p);
+  });
+}
+function seek(s){t=Math.max(0,Math.min(dur(),s));if(audio)audio.currentTime=t}
+function toggle(on){
+  playing=on;$("play").textContent=on?"Пауза":"Грати";
+  if(audio)on?audio.play().catch(()=>{toggle(false);$("status").textContent="Не вдалося відтворити, виберіть інший файл"}):audio.pause();
+}
+$("play").onclick=()=>{if(!playing&&t>=dur())seek(0);toggle(!playing)};
+$("back").onclick=()=>seek(t-5);
+$("fwd").onclick=()=>seek(t+5);
+$("seek").oninput=e=>seek(e.target.value/1000*dur());
+const base=n=>n.replace(/\.\w+$/,"");
+function keep(){const x=tracks[index];if(x&&audio){x.lines=lines;x.times=marked?times:null}}
+function load(i,go){
+  keep();toggle(false);index=(i+tracks.length)%tracks.length;
+  const x=tracks[index];t=0;
+  if(!audio){audio=new Audio();audio.onended=()=>{if(index<tracks.length-1)load(index+1,true);else toggle(false)}}
+  lines=x.lines;
+  audio.onloadedmetadata=()=>build(x.times);
+  audio.src=x.url;build(x.times);
+  $("name").textContent=x.name;$("status").textContent="трек "+(index+1)+" з "+tracks.length;
+  $("text").value="";
+  [...$("list").children].forEach((b,n)=>b.setAttribute("aria-current",n===index));
+  if(go)toggle(true);
+}
+function addRow(x){
+  const b=document.createElement("button");b.textContent=x.name;
+  b.onclick=()=>load(tracks.indexOf(x),true);$("list").append(b);
+}
+$("file").onchange=async e=>{
+  const files=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  const lrc={};
+  for(const f of files.filter(f=>/\.lrc$/i.test(f.name))){
+    const rows=[];
+    for(const r of (await f.text()).split("\n")){
+      const m=r.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
+      if(m&&m[3].trim())rows.push([+m[1]*60+ +m[2],m[3].trim()]);
+    }
+    if(rows.length)lrc[base(f.name)]=rows;
+  }
+  const first=tracks.length;
+  if(!first)$("list").textContent="";
+  for(const f of files.filter(f=>!/\.lrc$/i.test(f.name))){
+    const r=lrc[base(f.name)];
+    const x={name:base(f.name),url:URL.createObjectURL(f),lines:r?r.map(v=>v[1]):["Додайте текст пісні"],times:r?r.map(v=>v[0]):null};
+    tracks.push(x);addRow(x);
+  }
+  if(tracks.length>first)load(first,false);
+  e.target.value="";
+};
+$("prev").onclick=()=>{if(tracks.length)load(index-1,true)};
+$("next").onclick=()=>{if(tracks.length)load(index+1,true)};
+$("apply").onclick=()=>{const a=$("text").value.split("\n").map(s=>s.trim()).filter(Boolean);if(a.length){lines=a;build();seek(0)}};
+$("mark").onclick=()=>{
+  if(marking>=lines.length)return;
+  if(marking===0){times=times.map(()=>Infinity);marked=true}
+  times[marking++]=t;
+};
+$("open").onclick=()=>{
+  let u,src;
+  try{u=new URL($("link").value.trim())}catch{}
+  const h=u?.hostname;
+  if(h==="open.spotify.com"){const m=u.pathname.match(/(playlist|album|track)\/(\w+)/);if(m)src="https://open.spotify.com/embed/"+m[1]+"/"+m[2]}
+  else if(h==="music.youtube.com"||h==="www.youtube.com"||h==="youtube.com"){const id=u.searchParams.get("list");if(id)src="https://www.youtube.com/embed/videoseries?list="+encodeURIComponent(id)}
+  else if(h==="music.apple.com")src="https://embed.music.apple.com"+u.pathname+u.search;
+  $("msg").textContent=src?"":"Не впізнав посилання. Скопіюйте посилання на плейліст ще раз.";
+  if(!src)return;
+  toggle(false);
+  const f=document.createElement("iframe");f.src=src;f.title="Плейліст";
+  f.allow="autoplay; encrypted-media";f.referrerPolicy="strict-origin-when-cross-origin";
+  f.style.cssText="width:100%;height:360px;border:0;border-radius:12px";
+  $("embed").replaceChildren(f);
+};
+for(let i=0;i<18;i++)$("bars").append(document.createElement("i"));
+const c=$("bg"),g=c.getContext("2d"),still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+function draw(time){
+  const w=c.width=innerWidth,h=c.height=innerHeight,k=still?0:time/1000,hz=h*.68;
+  for(let r=0;r<8;r++){
+    const y=hz+(h-hz)*(r/8)**1.6,y2=hz+(h-hz)*((r+1)/8)**1.6;
+    for(let x=-12;x<12;x++){
+      if((x+r)&1)continue;
+      const s=v=>w/2+x*w/9*(.2+(v-hz)/(h-hz)*1.6),n=v=>s(v)+w/9*(.2+(v-hz)/(h-hz)*1.6);
+      g.fillStyle="#ffffff12";g.beginPath();g.moveTo(s(y),y);g.lineTo(n(y),y);g.lineTo(n(y2),y2);g.lineTo(s(y2),y2);g.fill();
+    }
+  }
+  g.strokeStyle="#e0293c55";g.shadowColor="#e0293c";g.shadowBlur=18;g.lineWidth=2;
+  for(let j=0;j<4;j++){
+    g.beginPath();
+    for(let x=0;x<=w;x+=12)g.lineTo(x,h*(.15+j*.17)+Math.sin(x/140+k*(playing?2:.5)+j*2)*28-x*.08);
+    g.stroke();
+  }
+}
+function tick(now){
+  const d=Math.min((now-last)/1000,.1);last=now;
+  if(playing){t=audio?audio.currentTime:t+d;if(!audio&&t>=dur()){t=dur();toggle(false)}}
+  let a=0;times.forEach((v,i)=>{if(v<=t+.05)a=i});
+  if(a!==active){
+    const ps=$("lyrics").children;ps[active]?.classList.remove("on");active=a;
+    const p=ps[a];if(p){p.classList.add("on");$("lyrics").scrollTo({top:p.offsetTop-$("lyrics").clientHeight*.35,behavior:"smooth"})}
+  }
+  const q=t/dur()*100;
+  $("seek").value=q*10;$("cur").textContent=fmt(t);$("dur").textContent=fmt(dur());
+  $("pct").textContent=Math.round(q)+"%";$("ring").style.setProperty("--p",q+"%");
+  $("bpm").textContent=playing?"у русі":"пауза";
+  [...$("bars").children].forEach((b,i)=>b.style.height=(playing?25+70*Math.abs(Math.sin(now/220+i*1.7)):10+i*3)+"%");
+  draw(now);requestAnimationFrame(tick);
+}
+build();requestAnimationFrame(tick);
+</script>
+</body>
+</html>
